@@ -1,0 +1,7 @@
+# Mount under /poke-my-face/ behind Caddy. handle_path strips the prefix; the
+# app uses relative URLs, and the WebSocket upgrade is proxied too.
+@poke_root path /poke-my-face
+redir @poke_root /poke-my-face/ 308
+handle_path /poke-my-face/* {
+	reverse_proxy 127.0.0.1:8210
+}

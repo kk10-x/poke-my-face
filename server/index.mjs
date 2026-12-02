@@ -21,11 +21,20 @@ function lanAddresses() {
     .sort((a, b) => rank(a) - rank(b))
 }
 
+/** A malformed request line must not take the server down. */
+function parseUrl(raw) {
+  try { return new URL(raw ?? '/', 'http://x') } catch { return null }
+}
+
 const server = createServer(async (req, res) => {
-  const { pathname } = new URL(req.url ?? '/', 'http://x')
+  const url = parseUrl(req.url)
+  if (!url) { res.writeHead(400); return res.end() }
+  const { pathname } = url
   if (pathname === '/api/info') {
+    // Network addresses are only useful, and only shared, when opened as localhost.
+    const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '')
     res.writeHead(200, { 'content-type': 'application/json' })
-    return res.end(JSON.stringify({ publicUrl: PUBLIC_URL, lan: lanAddresses() }))
+    return res.end(JSON.stringify({ publicUrl: PUBLIC_URL, lan: local ? lanAddresses() : [] }))
   }
   // Anything without a file extension is a client route and gets index.html.
   const rel = extname(pathname) ? pathname.slice(1) : 'index.html'
@@ -45,7 +54,8 @@ const relay = createRelay()
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 512 })
 
 wss.on('connection', (ws, req) => {
-  const q = new URL(req.url ?? '/', 'http://x').searchParams
+  const q = parseUrl(req.url)?.searchParams
+  if (!q) return ws.terminate()
   const params = { code: q.get('room')?.toUpperCase(), token: q.get('token') }
   const peer = q.get('role') === 'host' ? relay.addHost(ws, params) : relay.addPhone(ws, params)
   if (!peer) return

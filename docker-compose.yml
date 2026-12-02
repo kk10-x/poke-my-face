@@ -1,0 +1,9 @@
+services:
+  app:
+    build: .
+    container_name: poke-my-face
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8210:8787" # loopback only; a reverse proxy or tunnel makes it public
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-} # optional: normally the screen's own address is right

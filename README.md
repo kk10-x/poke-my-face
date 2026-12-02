@@ -51,6 +51,16 @@ Open that address on the computer with the camera. Phones on the same Wi-Fi scan
 - `npm test`: relay, quality-control and mask-cleanup tests
 - `?n=160|240|320|400|480`: lock the particle grid width
 - `?model=fast`: use the much smaller selfie model (it tends to keep chairs); the default `sharp` model is about 16 MB
-- `PUBLIC_URL=https://your.host npm start`: the address to put in the QR code when behind a tunnel or reverse proxy (serve from the root path)
+- `PUBLIC_URL=https://your.host/path npm start`: override the address put in the QR code (normally the screen's own address is right)
 
 The camera only works on `localhost` or HTTPS. The segmentation runtime and model load from jsDelivr and Google's model storage the first time the camera starts, so the camera mode needs internet access.
+
+## Hosting
+
+```bash
+docker compose up -d --build   # listens on 127.0.0.1:8210
+```
+
+Put an HTTPS reverse proxy or tunnel in front; the camera needs HTTPS anywhere but `localhost`. The app works at a domain root or under a path prefix that the proxy strips. [`deploy/Caddyfile.snippet`](deploy/Caddyfile.snippet) shows the Caddy route for `/poke-my-face/`.
+
+Each visitor's own browser does the camera and particle work, so the server only relays pokes. There are no accounts: anyone who has a room code can poke that room.

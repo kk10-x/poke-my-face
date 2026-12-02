@@ -4,19 +4,19 @@ import QRCode from 'qrcode'
 import { ASPECT, Engine, LEVELS } from './engine'
 import { qualityController } from './quality'
 import { cameraSource, demoSource, MODELS, type ModelName, type Source } from './sources'
-import { connect } from '../net'
+import { appUrl, connect } from '../net'
 
 interface Room { code: string; url: string; qr: string }
 
 /** The address a phone should open. localhost means nothing to a phone. */
 async function joinUrl(code: string) {
-  const info = await fetch('/api/info').then((r) => r.json())
-  let base: string = info.publicUrl || location.origin
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
-  if (!info.publicUrl && local && info.lan[0]) {
-    base = `${location.protocol}//${info.lan[0]}${location.port ? `:${location.port}` : ''}`
-  }
-  return `${base.replace(/\/$/, '')}/join?room=${code}`
+  const info = await fetch(appUrl('api/info')).then((r) => r.json())
+  const base = info.publicUrl ? new URL(`${info.publicUrl.replace(/\/$/, '')}/`) : appUrl('.')
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)
+  if (local && info.lan[0]) base.hostname = info.lan[0]
+  const url = new URL('join', base)
+  url.search = `room=${code}`
+  return url.href
 }
 
 export default function Host() {

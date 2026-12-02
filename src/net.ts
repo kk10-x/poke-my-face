@@ -5,6 +5,9 @@ export interface Link {
   close(): void
 }
 
+/** Resolves a path against wherever the app is mounted ("/" or "/some-prefix/"). */
+export const appUrl = (path: string) => new URL(path, document.baseURI)
+
 export function connect(
   query: () => Record<string, string>,
   onMessage: (msg: any) => void,
@@ -14,8 +17,10 @@ export function connect(
   let stopped = false
   let timer = 0
   const open = () => {
-    const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
-    ws = new WebSocket(`${scheme}://${location.host}/ws?${new URLSearchParams(query())}`)
+    const url = appUrl('ws')
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    url.search = new URLSearchParams(query()).toString()
+    ws = new WebSocket(url)
     ws.onopen = () => onStatus(true)
     ws.onmessage = (e) => {
       const msg = JSON.parse(e.data)

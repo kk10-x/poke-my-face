@@ -4,9 +4,9 @@
 import * as THREE from 'three'
 import { GPUComputationRenderer } from 'three/examples/jsm/misc/GPUComputationRenderer.js'
 import type { Source } from './sources'
+import { gridSize } from './framing'
 
-export const ASPECT = 4 / 3
-/** Particle grid widths, lowest first. Height is 3/4 of width. */
+/** Detail levels, lowest first: the grid width of a 4:3 picture (see gridSize). */
 export const LEVELS = [160, 240, 320, 400, 480]
 export const MAX_POKES = 16
 
@@ -15,6 +15,7 @@ uniform vec4 uPokes[${MAX_POKES}];   // xy position, zw drag velocity (world uni
 uniform float uPower[${MAX_POKES}];  // 0 = unused slot
 uniform float uDt;
 uniform float uTime;
+uniform float uAspect;
 const float RADIUS = 0.24;
 const float SPRING = 7.0;
 const float DAMPING = 3.2;
@@ -26,7 +27,7 @@ void main() {
   vec4 s = texture2D(uState, uv);
   vec2 off = s.xy;
   vec2 vel = s.zw;
-  vec2 pos = (uv * 2.0 - 1.0) * vec2(${ASPECT.toFixed(6)}, 1.0) + off;
+  vec2 pos = (uv * 2.0 - 1.0) * vec2(uAspect, 1.0) + off;
 
   for (int i = 0; i < ${MAX_POKES}; i++) {
     if (uPower[i] <= 0.0) continue;
@@ -53,6 +54,7 @@ uniform vec2 uCrop;
 uniform float uMirror;
 uniform float uMaskTopDown;
 uniform float uPointSize;
+uniform float uAspect;
 attribute vec2 ref;
 varying vec3 vColor;
 
@@ -65,7 +67,7 @@ void main() {
   float luma = dot(c, vec3(0.299, 0.587, 0.114));
   float flying = min(length(s.xy), 1.0);
   vColor = c * (1.0 + flying * 0.9);
-  vec3 p = vec3((ref * 2.0 - 1.0) * vec2(${ASPECT.toFixed(6)}, 1.0) + s.xy, luma * 0.22 + flying * 0.5);
+  vec3 p = vec3((ref * 2.0 - 1.0) * vec2(uAspect, 1.0) + s.xy, luma * 0.22 + flying * 0.5);
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = uPointSize / -mv.z;
@@ -85,6 +87,8 @@ interface Poke { x: number; y: number; vx: number; vy: number; power: number; tt
 
 export class Engine {
   readonly count: number
+  /** Width over height of the picture; world units span ±aspect by ±1. */
+  readonly aspect: number
   private renderer: THREE.WebGLRenderer
   private gpu: GPUComputationRenderer
   private state: ReturnType<GPUComputationRenderer['addVariable']>
@@ -94,12 +98,13 @@ export class Engine {
   private geometry = new THREE.BufferGeometry()
   private pokes: Poke[] = []
   private time = 0
-  private cols: number
+  private rows: number
 
-  constructor(renderer: THREE.WebGLRenderer, cols: number) {
+  constructor(renderer: THREE.WebGLRenderer, level: number, aspect: number) {
     this.renderer = renderer
-    this.cols = cols
-    const rows = Math.round(cols / ASPECT)
+    this.aspect = aspect
+    const { cols, rows } = gridSize(level, aspect)
+    this.rows = rows
     this.count = cols * rows
 
     this.gpu = new GPUComputationRenderer(cols, rows, renderer)
@@ -112,6 +117,7 @@ export class Engine {
       uPower: { value: new Array<number>(MAX_POKES).fill(0) },
       uDt: { value: 0 },
       uTime: { value: 0 },
+      uAspect: { value: aspect },
     })
     const error = this.gpu.init()
     if (error) throw new Error(error)
@@ -135,6 +141,7 @@ export class Engine {
         uMirror: { value: 0 },
         uMaskTopDown: { value: 0 },
         uPointSize: { value: 1 },
+        uAspect: { value: aspect },
       },
     })
     const points = new THREE.Points(this.geometry, this.material)
@@ -147,10 +154,10 @@ export class Engine {
     this.camera.aspect = width / height
     const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
     // Back off far enough to fit the portrait on both wide and tall screens.
-    this.camera.position.z = Math.max(1.06 / half, (ASPECT * 1.06) / (half * this.camera.aspect))
+    this.camera.position.z = Math.max(1.06 / half, (this.aspect * 1.06) / (half * this.camera.aspect))
     this.camera.updateProjectionMatrix()
     const bufferHeight = height * this.renderer.getPixelRatio()
-    const spacing = ASPECT * 2 / this.cols
+    const spacing = 2 / this.rows
     this.material.uniforms.uPointSize.value = (spacing * 1.15 * bufferHeight) / (2 * half)
   }
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import QRCode from 'qrcode'
-import { ASPECT, Engine, LEVELS } from './engine'
+import { Engine, LEVELS } from './engine'
 import { qualityController } from './quality'
 import { cameraSource, demoSource, MODELS, type ModelName, type Source } from './sources'
 import { appUrl, connect } from '../net'
@@ -47,8 +47,9 @@ export default function Host() {
 
     const start = fixed >= 0 ? fixed : 2
     const quality = qualityController(start, LEVELS.length)
-    let engine = new Engine(renderer, LEVELS[start])
+    let level = start
     let source = demoSource()
+    let engine = new Engine(renderer, LEVELS[level], source.aspect)
     let alive = true
     let switching = false
     const fit = () => engine.resize(canvas.clientWidth, canvas.clientHeight)
@@ -110,9 +111,9 @@ export default function Host() {
       if (!c) return
       const now = performance.now()
       // Pad coordinates (0..1, y down) to world units.
-      c.x = (msg.x * 2 - 1) * ASPECT
+      c.x = (msg.x * 2 - 1) * engine.aspect
       c.y = 1 - msg.y * 2
-      poke(c.x, c.y, msg.dx * 2 * ASPECT, -msg.dy * 2, msg.tap, (now - c.t) / 1000)
+      poke(c.x, c.y, msg.dx * 2 * engine.aspect, -msg.dy * 2, msg.tap, (now - c.t) / 1000)
       c.t = now
       c.el.style.opacity = '1'
       placeCursor(c.el, c.x, c.y)
@@ -189,12 +190,18 @@ export default function Host() {
     let frames = 0
     let elapsed = 0
     let warmup = 3
+    const rebuild = () => {
+      engine.dispose()
+      engine = new Engine(renderer, LEVELS[level], source.aspect)
+      fit()
+    }
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop)
       const dt = (now - prev) / 1000
       prev = now
       source.threshold = strictness.current
       source.update()
+      if (source.aspect !== engine.aspect) rebuild()
       engine.render(source, dt)
       cursors.forEach((c) => { if (now - c.t > 900) c.el.style.opacity = '0' })
       if (dt > 0.5) return void (frames = elapsed = 0) // the tab was hidden
@@ -208,9 +215,8 @@ export default function Host() {
       // A hidden or unfocused window is throttled; that says nothing about the GPU.
       const next = fixed < 0 && !document.hidden && document.hasFocus() ? quality.sample(fps, now - lastPoke > 3000) : null
       if (next === null) return
-      engine.dispose()
-      engine = new Engine(renderer, LEVELS[next])
-      fit()
+      level = next
+      rebuild()
       warmup = 2
     }
     raf = requestAnimationFrame(loop)

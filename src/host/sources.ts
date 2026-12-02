@@ -3,6 +3,7 @@
 import * as THREE from 'three'
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision'
 import { maskCleaner } from './mask'
+import { framing, LANDSCAPE } from './framing'
 
 export interface Source {
   kind: 'camera' | 'demo'
@@ -10,7 +11,9 @@ export interface Source {
   /** Person mask, red channel. Row order is given by `maskTopDown`. */
   mask: THREE.Texture
   maskTopDown: boolean
-  /** Crop that maps the 4:3 particle grid onto the source frame. */
+  /** Width over height of the picture. Changes if a phone camera is rotated. */
+  aspect: number
+  /** Crop that maps the particle grid onto the source frame. */
   crop: THREE.Vector2
   mirror: boolean
   note: string
@@ -32,7 +35,6 @@ export const MODELS = {
   sharp: { url: `${MODELS_AT}/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite`, backgroundFirst: true },
 }
 export type ModelName = keyof typeof MODELS
-const GRID_ASPECT = 4 / 3
 
 function maskTexture(data: Uint8Array<ArrayBuffer>, w: number, h: number) {
   const t = new THREE.DataTexture(data, w, h, THREE.RedFormat, THREE.UnsignedByteType)
@@ -52,8 +54,7 @@ export async function cameraSource(modelName: ModelName, maskWidth = 256): Promi
   video.srcObject = stream
   await video.play()
 
-  const aspect = video.videoWidth / video.videoHeight
-  const color = new THREE.VideoTexture(video)
+  let color = new THREE.VideoTexture(video)
   let mask: THREE.DataTexture = maskTexture(new Uint8Array([255]), 1, 1)
   let segmenter: ImageSegmenter | null = null
   let note = ''
@@ -61,9 +62,20 @@ export async function cameraSource(modelName: ModelName, maskWidth = 256): Promi
   // The models look at about 256 px anyway. Handing them a small copy of the
   // frame keeps the mask (read back and cleaned on the CPU) small too.
   const small = document.createElement('canvas')
-  small.width = Math.min(maskWidth, video.videoWidth)
-  small.height = Math.round(small.width / aspect)
   const smallCtx = small.getContext('2d')!
+  let size = ''
+  /** Sizes the copy and the crop to the frame; true if the frame changed shape. */
+  const reframe = () => {
+    const { videoWidth: w, videoHeight: h } = video
+    if (size === `${w}x${h}`) return false
+    size = `${w}x${h}`
+    const scale = Math.min(1, maskWidth / Math.max(w, h))
+    small.width = Math.round(w * scale)
+    small.height = Math.round(h * scale)
+    return true
+  }
+  reframe()
+  const first = framing(video.videoWidth, video.videoHeight)
   try {
     const files = await FilesetResolver.forVisionTasks(WASM)
     segmenter = await ImageSegmenter.createFromOptions(files, {
@@ -84,12 +96,21 @@ export async function cameraSource(modelName: ModelName, maskWidth = 256): Promi
     color,
     mask,
     maskTopDown: true,
-    crop: new THREE.Vector2(Math.min(1, GRID_ASPECT / aspect), Math.min(1, aspect / GRID_ASPECT)),
+    aspect: first.aspect,
+    crop: new THREE.Vector2(first.cropX, first.cropY),
     mirror: true,
     note,
     threshold: 0.7,
     cost: 0,
     update() {
+      if (reframe()) {
+        const next = framing(video.videoWidth, video.videoHeight)
+        source.aspect = next.aspect
+        source.crop.set(next.cropX, next.cropY)
+        color.dispose() // a texture cannot change size in place
+        color = new THREE.VideoTexture(video)
+        source.color = color
+      }
       // The mask moves slowly, so segment every 2nd frame, or less often when a
       // pass is expensive, leaving most frames free to draw particles.
       const every = source.cost > 24 ? 4 : source.cost > 12 ? 3 : 2
@@ -168,6 +189,7 @@ export function demoSource(): Source {
     color,
     mask,
     maskTopDown: false, // canvas textures are flipped on upload, like video
+    aspect: LANDSCAPE,
     crop: new THREE.Vector2(1, 1),
     mirror: false,
     note: '',

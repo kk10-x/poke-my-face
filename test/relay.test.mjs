@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createRelay, parsePoke, MAX_PHONES, POKES_PER_SECOND } from '../server/relay.mjs'
+import { createRelay, parsePoke, parseSignal, MAX_PHONES, POKES_PER_SECOND, SIGNALS_PER_WINDOW } from '../server/relay.mjs'
 
 function sock() {
   const s = { out: [], closed: false, send: (m) => s.out.push(JSON.parse(m)), close: () => { s.closed = true } }
@@ -81,4 +81,30 @@ test('empty rooms are cleaned up', () => {
   peer.close()
   phone.close()
   assert.equal(relay.rooms.size, 0)
+})
+
+test('setup messages are routed between one phone and its screen', () => {
+  const relay = createRelay()
+  const { host, peer, code } = open(relay)
+  const phone = sock()
+  const player = relay.addPhone(phone, { code })
+  const id = host.last().id
+  player.message(JSON.stringify({ type: 'signal', data: { description: { type: 'offer', sdp: 'v=0', extra: 1 } } }))
+  assert.deepEqual(host.last(), { type: 'signal', id, data: { description: { type: 'offer', sdp: 'v=0' } } })
+  peer.message(JSON.stringify({ type: 'signal', id, data: { description: { type: 'answer', sdp: 'v=0' } } }))
+  assert.equal(phone.last().data.description.type, 'answer')
+})
+
+test('setup messages are validated and capped', () => {
+  const offer = { type: 'signal', data: { description: { type: 'offer', sdp: 'v=0' } } }
+  assert.equal(parseSignal(offer, 'answer'), null)
+  assert.equal(parseSignal({ type: 'signal', data: { description: { type: 'offer', sdp: 'x'.repeat(7000) } } }, 'offer'), null)
+  assert.equal(parseSignal({ type: 'signal', data: {} }, 'offer'), null)
+  const relay = createRelay({ now: () => 0 })
+  const { host, code } = open(relay)
+  const player = relay.addPhone(sock(), { code })
+  for (let i = 0; i < SIGNALS_PER_WINDOW + 10; i++) player.message(JSON.stringify(offer))
+  assert.equal(host.out.filter((m) => m.type === 'signal').length, SIGNALS_PER_WINDOW)
+  player.message(poke) // setup traffic does not use up the poke allowance
+  assert.equal(host.last().type, 'poke')
 })

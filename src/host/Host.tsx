@@ -5,6 +5,7 @@ import { ASPECT, Engine, LEVELS } from './engine'
 import { qualityController } from './quality'
 import { cameraSource, demoSource, MODELS, type ModelName, type Source } from './sources'
 import { appUrl, connect } from '../net'
+import { screenPeers } from '../direct'
 
 interface Room { code: string; url: string; qr: string }
 
@@ -27,6 +28,7 @@ export default function Host() {
   const [strict, setStrict] = useState(strictness.current)
   const [room, setRoom] = useState<Room | null>(null)
   const [players, setPlayers] = useState(0)
+  const [direct, setDirect] = useState(0)
   const [stats, setStats] = useState({ fps: 0, count: 0, pokes: 0, cost: 0 })
   const [sourceKind, setSourceKind] = useState<Source['kind']>('demo')
   const [notice, setNotice] = useState('')
@@ -102,6 +104,26 @@ export default function Host() {
       el.style.transform = `translate(${((point.x + 1) / 2) * canvas.clientWidth}px, ${((1 - point.y) / 2) * canvas.clientHeight}px)`
     }
 
+    // A poke from a player, whichever route it took.
+    const playerPoke = (id: number, msg: { x: number; y: number; dx: number; dy: number; tap: boolean }) => {
+      const c = cursors.get(id)
+      if (!c) return
+      const now = performance.now()
+      // Pad coordinates (0..1, y down) to world units.
+      c.x = (msg.x * 2 - 1) * ASPECT
+      c.y = 1 - msg.y * 2
+      poke(c.x, c.y, msg.dx * 2 * ASPECT, -msg.dy * 2, msg.tap, (now - c.t) / 1000)
+      c.t = now
+      c.el.style.opacity = '1'
+      placeCursor(c.el, c.x, c.y)
+    }
+    const peers = screenPeers(
+      params.get('direct') !== 'off',
+      (id, data) => link.send({ type: 'signal', id, data }),
+      playerPoke,
+      (n) => { if (alive) setDirect(n) },
+    )
+
     let token = ''
     let code = ''
     const link = connect(
@@ -114,6 +136,7 @@ export default function Host() {
           // The server resends the player list after every (re)connect.
           cursors.forEach((c) => c.el.remove())
           cursors.clear()
+          peers.closeAll()
           setPlayers(0)
           if (changed) {
             void joinUrl(code).then(async (url) => {
@@ -132,18 +155,12 @@ export default function Host() {
         } else if (msg.type === 'leave') {
           cursors.get(msg.id)?.el.remove()
           cursors.delete(msg.id)
+          peers.drop(msg.id)
           setPlayers(cursors.size)
         } else if (msg.type === 'poke') {
-          const c = cursors.get(msg.id)
-          if (!c) return
-          const now = performance.now()
-          // Pad coordinates (0..1, y down) to world units.
-          c.x = (msg.x * 2 - 1) * ASPECT
-          c.y = 1 - msg.y * 2
-          poke(c.x, c.y, msg.dx * 2 * ASPECT, -msg.dy * 2, msg.tap, (now - c.t) / 1000)
-          c.t = now
-          c.el.style.opacity = '1'
-          placeCursor(c.el, c.x, c.y)
+          playerPoke(msg.id, msg)
+        } else if (msg.type === 'signal') {
+          if (cursors.has(msg.id)) void peers.signal(msg.id, msg.data)
         }
       },
       setOnline,
@@ -202,6 +219,7 @@ export default function Host() {
       alive = false
       cancelAnimationFrame(raf)
       link.close()
+      peers.closeAll()
       window.removeEventListener('resize', fit)
       canvas.removeEventListener('pointermove', mouse)
       canvas.removeEventListener('pointerdown', mouse)
@@ -257,7 +275,7 @@ export default function Host() {
           <>
             <img src={room.qr} alt={`QR code to join room ${room.code}`} />
             <strong>{room.code}</strong>
-            <span>Scan to poke · {players} playing</span>
+            <span>Scan to poke · {players} playing{direct > 0 && ` (${direct} direct)`}</span>
             <a href={room.url} target="_blank" rel="noreferrer">{room.url}</a>
           </>
         ) : <span>Connecting to the relay…</span>}

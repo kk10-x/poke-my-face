@@ -6,6 +6,9 @@ import { randomBytes, randomInt } from 'node:crypto'
 export const MAX_PHONES = 12
 export const MAX_ROOMS = 100
 export const POKES_PER_SECOND = 60
+export const POKE_BYTES = 512
+/** Connection-setup messages a phone may send per 10 seconds. */
+export const SIGNALS_PER_WINDOW = 60
 // No I/O/0/1: the code may be read off a screen and typed.
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 export const COLORS = ['#ff5d73', '#ffd23f', '#3ee6a8', '#4cc9f0', '#b388ff', '#ff9f45',
@@ -25,6 +28,29 @@ export function parsePoke(msg) {
     tap: tap === true,
   }
 }
+
+const text = (v, max) => typeof v === 'string' && v.length <= max
+
+/**
+ * Cleans a WebRTC setup message, or returns null. `sdpType` is the only kind of
+ * description this sender may send: phones offer, screens answer.
+ */
+export function parseSignal(msg, sdpType) {
+  const d = msg?.type === 'signal' ? msg.data : null
+  if (!d) return null
+  const { description: s, candidate: c } = d
+  if (s) return s.type === sdpType && text(s.sdp, 6000) ? { description: { type: s.type, sdp: s.sdp } } : null
+  if (!c || !text(c.candidate, 1000)) return null
+  return {
+    candidate: {
+      candidate: c.candidate,
+      sdpMid: text(c.sdpMid, 64) ? c.sdpMid : null,
+      sdpMLineIndex: Number.isInteger(c.sdpMLineIndex) ? c.sdpMLineIndex : null,
+    },
+  }
+}
+
+const decode = (raw) => { try { return JSON.parse(raw) } catch { return null } }
 
 export function createRelay({ now = Date.now } = {}) {
   const rooms = new Map() // code -> { token, host, phones: Map<id, phone> }
@@ -59,7 +85,11 @@ export function createRelay({ now = Date.now } = {}) {
       send(p.sock, { type: 'host-back' })
     }
     return {
-      message() {},
+      message(raw) {
+        const msg = decode(raw)
+        const data = parseSignal(msg, 'answer')
+        if (data) send(room.phones.get(msg.id)?.sock, { type: 'signal', data })
+      },
       close() {
         if (room.host !== sock) return // already replaced by a reconnect
         room.host = null
@@ -76,7 +106,7 @@ export function createRelay({ now = Date.now } = {}) {
     if (room.phones.size >= MAX_PHONES) return reject('room-full')
 
     const used = new Set([...room.phones.values()].map((p) => p.color))
-    const phone = { id: nextId++, color: COLORS.find((c) => !used.has(c)), sock, windowStart: now(), count: 0 }
+    const phone = { id: nextId++, color: COLORS.find((c) => !used.has(c)), sock, windowStart: now(), count: 0, signalStart: now(), signals: 0 }
     room.phones.set(phone.id, phone)
     send(sock, { type: 'joined', color: phone.color })
     send(room.host, { type: 'join', id: phone.id, color: phone.color })
@@ -84,10 +114,15 @@ export function createRelay({ now = Date.now } = {}) {
     return {
       message(raw) {
         const t = now()
+        const msg = decode(raw)
+        if (msg?.type === 'signal') {
+          if (t - phone.signalStart >= 10000) { phone.signalStart = t; phone.signals = 0 }
+          const data = parseSignal(msg, 'offer')
+          if (data && ++phone.signals <= SIGNALS_PER_WINDOW) send(room.host, { type: 'signal', id: phone.id, data })
+          return
+        }
         if (t - phone.windowStart >= 1000) { phone.windowStart = t; phone.count = 0 }
-        if (++phone.count > POKES_PER_SECOND) return
-        let msg
-        try { msg = JSON.parse(raw) } catch { return }
+        if (++phone.count > POKES_PER_SECOND || raw.length > POKE_BYTES) return
         const poke = parsePoke(msg)
         if (poke) send(room.host, { type: 'poke', id: phone.id, ...poke })
       },

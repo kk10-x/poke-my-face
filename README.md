@@ -20,12 +20,14 @@ Your webcam portrait as a cloud of particles on the big screen, while friends sc
 ## Architecture
 
 ```
-phone (touch pad) --pokes, ~30/s--> relay (rooms) --> big screen
+phone (touch pad) ==pokes, ~30/s, direct (WebRTC)==> big screen
+                  --setup, and pokes as fallback--> relay (rooms) --> big screen
                                                       webcam -> person mask
                                                       GPU: spring physics -> particles
 ```
 
 - **Video never leaves the big screen.** Phones send only pad coordinates; the relay never sees a frame.
+- **Pokes go straight from phone to screen when they can.** A WebRTC data channel (unordered, no resends) is set up through the relay. If no direct path opens, for example on networks that block it, pokes keep going through the relay. There is no TURN server.
 - **Physics lives on the GPU.** Each particle's offset and velocity sit in a float texture that a fragment shader updates every frame. A poke is a short-lived force; a damped spring pulls particles home.
 - **The relay does little on purpose.** Four-character room codes, 12 phones per room, 60 messages per second per phone, 512-byte message cap, and a token so only the original screen can reclaim its room after a reload.
 - **Quality adjusts itself.** Particle count steps down after sustained slow frames and back up when there is headroom and nobody is poking.
@@ -71,3 +73,5 @@ docker compose up -d --build   # listens on 127.0.0.1:8210
 Put an HTTPS reverse proxy or tunnel in front; the camera needs HTTPS anywhere but `localhost`. The app works at a domain root or under a path prefix that the proxy strips. [`deploy/Caddyfile.snippet`](deploy/Caddyfile.snippet) shows the Caddy route for `/poke-my-face/`.
 
 Each visitor's own browser does the camera and particle work, so the server only relays pokes. There are no accounts: anyone who has a room code can poke that room.
+
+**Privacy:** a direct connection lets the screen and each phone learn the other's IP address, and by default both ask Google's public STUN server to help them connect. Share room codes with people you trust. Open the screen with `?direct=off` to keep everything on the relay, or set `STUN_URL=` (empty) to limit direct connections to the local network.

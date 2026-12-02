@@ -32,4 +32,5 @@ button { background: #f4f1ff; color: #07060d; border: 0; border-radius: 999px; p
 .phone { height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px; text-align: center; user-select: none; }
 .phone p { color: #aaa3c4; font-size: 0.9rem; }
 .pad { position: relative; width: min(100%, 560px, 90dvh); aspect-ratio: 4 / 3; border: 3px solid var(--c); border-radius: 18px; background: radial-gradient(ellipse 22% 36% at 50% 46%, #2b2545 98%, transparent), radial-gradient(ellipse 38% 24% at 50% 104%, #2b2545 98%, transparent), #14111f; touch-action: none; overflow: hidden; }
+.phone .fine { font-size: 0.7rem; max-width: 36ch; }
 .dot { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px; border-radius: 50%; background: var(--c); box-shadow: 0 0 24px var(--c); pointer-events: none; }

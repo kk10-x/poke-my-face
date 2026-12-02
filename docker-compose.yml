@@ -7,3 +7,4 @@ services:
       - "127.0.0.1:8210:8787" # loopback only; a reverse proxy or tunnel makes it public
     environment:
       PUBLIC_URL: ${PUBLIC_URL:-} # optional: normally the screen's own address is right
+      STUN_URL: ${STUN_URL-stun:stun.l.google.com:19302} # set empty to disable

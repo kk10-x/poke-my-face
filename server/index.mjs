@@ -9,6 +9,9 @@ import { createRelay } from './relay.mjs'
 
 const PORT = Number(process.env.PORT ?? 8787)
 const PUBLIC_URL = process.env.PUBLIC_URL ?? '' // set when behind a tunnel or reverse proxy
+// Helps phones and screens on different networks find each other. It sees their
+// IP addresses. Set STUN_URL to an empty string to keep to the local network.
+const STUN_URL = process.env.STUN_URL || (process.env.STUN_URL === '' ? '' : 'stun:stun.l.google.com:19302')
 const DIST = resolve(fileURLToPath(new URL('../dist', import.meta.url)))
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' }
 
@@ -34,7 +37,7 @@ const server = createServer(async (req, res) => {
     // Network addresses are only useful, and only shared, when opened as localhost.
     const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host ?? '')
     res.writeHead(200, { 'content-type': 'application/json' })
-    return res.end(JSON.stringify({ publicUrl: PUBLIC_URL, lan: local ? lanAddresses() : [] }))
+    return res.end(JSON.stringify({ publicUrl: PUBLIC_URL, lan: local ? lanAddresses() : [], stun: STUN_URL }))
   }
   // Anything without a file extension is a client route and gets index.html.
   const rel = extname(pathname) ? pathname.slice(1) : 'index.html'
@@ -51,7 +54,7 @@ const server = createServer(async (req, res) => {
 })
 
 const relay = createRelay()
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 512 })
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8192 }) // room for connection setup; pokes are capped lower
 
 wss.on('connection', (ws, req) => {
   const q = parseUrl(req.url)?.searchParams

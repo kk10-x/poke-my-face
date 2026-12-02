@@ -48,7 +48,7 @@ npm start          # http://localhost:8787
 Open that address on the computer with the camera. Phones on the same Wi-Fi scan the QR code. If they cannot connect, allow Node through the computer's firewall for private networks.
 
 - `npm run dev`: development server on http://localhost:5188
-- `npm test`: relay and quality-control tests
+- `npm test`: relay, quality-control and mask-cleanup tests
 - `?n=160|240|320|400|480`: lock the particle grid width
 - `?model=fast`: use the much smaller selfie model (it tends to keep chairs); the default `sharp` model is about 16 MB
 - `PUBLIC_URL=https://your.host npm start`: the address to put in the QR code when behind a tunnel or reverse proxy (serve from the root path)

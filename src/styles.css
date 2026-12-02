@@ -10,6 +10,7 @@ button { background: #f4f1ff; color: #07060d; border: 0; border-radius: 999px; p
 .cursor { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border: 3px solid var(--c); border-radius: 50%; box-shadow: 0 0 18px var(--c); transition: opacity 0.2s; }
 .host header { position: fixed; top: 20px; left: 24px; display: grid; gap: 8px; justify-items: start; }
 .host header p { color: #aaa3c4; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.host header label { display: grid; gap: 4px; color: #aaa3c4; font-size: 0.8rem; }
 .host header .notice { color: #ffd23f; max-width: 34ch; }
 .host aside { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 6px; justify-items: center; background: #14111f; border: 1px solid #2c2744; border-radius: 16px; padding: 14px; max-width: 220px; text-align: center; font-size: 0.8rem; }
 .host aside img { width: 160px; height: 160px; border-radius: 8px; }

@@ -9,7 +9,7 @@ Your webcam portrait as a cloud of particles on the big screen, while friends sc
 ## Tech stack
 
 - **three.js**: particle rendering, with the physics running on the GPU (`GPUComputationRenderer`)
-- **MediaPipe Image Segmenter** (selfie model): cuts the person out of the webcam frame
+- **MediaPipe Image Segmenter** (selfie multiclass model): cuts the person out of the webcam frame
 - **React + TypeScript + Vite**: the big screen and the phone controller
 - **Node + `ws`**: a small relay between phones and the screen
 
@@ -33,6 +33,7 @@ phone (touch pad) --pokes, ~30/s--> relay (rooms) --> big screen
 - Taps burst, swipes drag particles along
 - Mouse poking on the big screen, for playing alone
 - A drawn demo face when there is no camera (or with `?demo`)
+- Cut-out cleanup (flicker smoothing, small detached blobs removed) with a strictness slider
 
 ## Setup
 
@@ -49,6 +50,7 @@ Open that address on the computer with the camera. Phones on the same Wi-Fi scan
 - `npm run dev`: development server on http://localhost:5188
 - `npm test`: relay and quality-control tests
 - `?n=160|240|320|400|480`: lock the particle grid width
+- `?model=fast`: use the much smaller selfie model (it tends to keep chairs); the default `sharp` model is about 16 MB
 - `PUBLIC_URL=https://your.host npm start`: the address to put in the QR code when behind a tunnel or reverse proxy (serve from the root path)
 
 The camera only works on `localhost` or HTTPS. The segmentation runtime and model load from jsDelivr and Google's model storage the first time the camera starts, so the camera mode needs internet access.

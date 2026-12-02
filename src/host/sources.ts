@@ -2,6 +2,7 @@
 // drawn demo face so everything can be tried (and tested) without a camera.
 import * as THREE from 'three'
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision'
+import { maskCleaner } from './mask'
 
 export interface Source {
   kind: 'camera' | 'demo'
@@ -13,13 +14,22 @@ export interface Source {
   crop: THREE.Vector2
   mirror: boolean
   note: string
+  /** Cut-out strictness: person confidence needed to keep a pixel. */
+  threshold: number
   update(): void
   dispose(): void
 }
 
 const MEDIAPIPE_VERSION = '1.2.3' // keep in step with package.json
 const WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`
-const MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite'
+const MODELS_AT = 'https://storage.googleapis.com/mediapipe-models/image_segmenter'
+export const MODELS = {
+  /** Small and quick; tends to take chairs with it. One mask: person. */
+  fast: { url: `${MODELS_AT}/selfie_segmenter/float16/latest/selfie_segmenter.tflite`, backgroundFirst: false },
+  /** Six classes (background, hair, skin, clothes...). Larger and slower. */
+  sharp: { url: `${MODELS_AT}/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite`, backgroundFirst: true },
+}
+export type ModelName = keyof typeof MODELS
 const GRID_ASPECT = 4 / 3
 
 function maskTexture(data: Uint8Array<ArrayBuffer>, w: number, h: number) {
@@ -30,7 +40,8 @@ function maskTexture(data: Uint8Array<ArrayBuffer>, w: number, h: number) {
   return t
 }
 
-export async function cameraSource(): Promise<Source> {
+export async function cameraSource(modelName: ModelName): Promise<Source> {
+  const model = MODELS[modelName]
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera needs localhost or HTTPS')
   const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false })
   const video = document.createElement('video')
@@ -44,10 +55,11 @@ export async function cameraSource(): Promise<Source> {
   let mask: THREE.DataTexture = maskTexture(new Uint8Array([255]), 1, 1)
   let segmenter: ImageSegmenter | null = null
   let note = ''
+  const clean = maskCleaner()
   try {
     const files = await FilesetResolver.forVisionTasks(WASM)
     segmenter = await ImageSegmenter.createFromOptions(files, {
-      baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' },
+      baseOptions: { modelAssetPath: model.url, delegate: 'GPU' },
       runningMode: 'VIDEO',
       outputConfidenceMasks: true,
       outputCategoryMask: false,
@@ -67,12 +79,13 @@ export async function cameraSource(): Promise<Source> {
     crop: new THREE.Vector2(Math.min(1, GRID_ASPECT / aspect), Math.min(1, aspect / GRID_ASPECT)),
     mirror: true,
     note,
+    threshold: 0.7,
     update() {
       // Segment every second frame: the mask moves slowly, the particles don't.
       if (!segmenter || frame++ % 2 || video.currentTime === lastTime) return
       lastTime = video.currentTime
       segmenter.segmentForVideo(video, performance.now(), (result) => {
-        const m = result.confidenceMasks?.at(-1)
+        const m = result.confidenceMasks?.at(model.backgroundFirst ? 0 : -1)
         if (!m) return
         const floats = m.getAsFloat32Array()
         if (mask.image.width !== m.width || mask.image.height !== m.height) {
@@ -81,7 +94,8 @@ export async function cameraSource(): Promise<Source> {
           source.mask = mask
         }
         const out = mask.image.data as Uint8Array
-        for (let i = 0; i < out.length; i++) out[i] = floats[i] * 255
+        const confidence = model.backgroundFirst ? (i: number) => 1 - floats[i] : (i: number) => floats[i]
+        clean(confidence, m.width, m.height, source.threshold, out)
         mask.needsUpdate = true
       })
     },
@@ -141,6 +155,7 @@ export function demoSource(): Source {
     crop: new THREE.Vector2(1, 1),
     mirror: false,
     note: '',
+    threshold: 0.5,
     update() {
       const t = performance.now() / 1000
       drawDemo(face, t, false)

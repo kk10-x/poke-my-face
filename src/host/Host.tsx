@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import QRCode from 'qrcode'
 import { ASPECT, Engine, LEVELS } from './engine'
 import { qualityController } from './quality'
-import { cameraSource, demoSource, type Source } from './sources'
+import { cameraSource, demoSource, MODELS, type ModelName, type Source } from './sources'
 import { connect } from '../net'
 
 interface Room { code: string; url: string; qr: string }
@@ -23,6 +23,8 @@ export default function Host() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const cursorsRef = useRef<HTMLDivElement>(null)
   const controls = useRef({ toggleSource: () => {} })
+  const strictness = useRef(Number(localStorage.getItem('strictness') ?? 0.7))
+  const [strict, setStrict] = useState(strictness.current)
   const [room, setRoom] = useState<Room | null>(null)
   const [players, setPlayers] = useState(0)
   const [stats, setStats] = useState({ fps: 0, count: 0, pokes: 0 })
@@ -48,12 +50,15 @@ export default function Host() {
     fit()
     window.addEventListener('resize', fit)
 
+    const asked = params.get('model')
+    const modelName: ModelName = asked && asked in MODELS ? (asked as ModelName) : 'sharp'
+
     async function useSource(kind: Source['kind']) {
       if (switching) return
       switching = true
       try {
         if (kind === 'camera') setNotice('Starting camera…')
-        const next = kind === 'camera' ? await cameraSource() : demoSource()
+        const next = kind === 'camera' ? await cameraSource(modelName) : demoSource()
         if (!alive) return next.dispose()
         source.dispose()
         source = next
@@ -158,6 +163,7 @@ export default function Host() {
       raf = requestAnimationFrame(loop)
       const dt = (now - prev) / 1000
       prev = now
+      source.threshold = strictness.current
       source.update()
       engine.render(source, dt)
       cursors.forEach((c) => { if (now - c.t > 900) c.el.style.opacity = '0' })
@@ -203,6 +209,19 @@ export default function Host() {
         <button onClick={() => controls.current.toggleSource()}>
           {sourceKind === 'camera' ? 'Use demo face' : 'Use my camera'}
         </button>
+        {sourceKind === 'camera' && (
+          <label>
+            Cut-out strictness
+            <input
+              type="range" min="0.3" max="0.97" step="0.01" value={strict}
+              onChange={(e) => {
+                strictness.current = Number(e.target.value)
+                setStrict(strictness.current)
+                localStorage.setItem('strictness', e.target.value)
+              }}
+            />
+          </label>
+        )}
         {notice && <p className="notice">{notice}</p>}
       </header>
       <aside>

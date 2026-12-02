@@ -16,6 +16,8 @@ export interface Source {
   note: string
   /** Cut-out strictness: person confidence needed to keep a pixel. */
   threshold: number
+  /** Recent cost of one cut-out pass in milliseconds (0 when there is none). */
+  cost: number
   update(): void
   dispose(): void
 }
@@ -40,7 +42,7 @@ function maskTexture(data: Uint8Array<ArrayBuffer>, w: number, h: number) {
   return t
 }
 
-export async function cameraSource(modelName: ModelName): Promise<Source> {
+export async function cameraSource(modelName: ModelName, maskWidth = 256): Promise<Source> {
   const model = MODELS[modelName]
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera needs localhost or HTTPS')
   const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false })
@@ -56,6 +58,12 @@ export async function cameraSource(modelName: ModelName): Promise<Source> {
   let segmenter: ImageSegmenter | null = null
   let note = ''
   const clean = maskCleaner()
+  // The models look at about 256 px anyway. Handing them a small copy of the
+  // frame keeps the mask (read back and cleaned on the CPU) small too.
+  const small = document.createElement('canvas')
+  small.width = Math.min(maskWidth, video.videoWidth)
+  small.height = Math.round(small.width / aspect)
+  const smallCtx = small.getContext('2d')!
   try {
     const files = await FilesetResolver.forVisionTasks(WASM)
     segmenter = await ImageSegmenter.createFromOptions(files, {
@@ -80,11 +88,17 @@ export async function cameraSource(modelName: ModelName): Promise<Source> {
     mirror: true,
     note,
     threshold: 0.7,
+    cost: 0,
     update() {
-      // Segment every second frame: the mask moves slowly, the particles don't.
-      if (!segmenter || frame++ % 2 || video.currentTime === lastTime) return
+      // The mask moves slowly, so segment every 2nd frame, or less often when a
+      // pass is expensive, leaving most frames free to draw particles.
+      const every = source.cost > 24 ? 4 : source.cost > 12 ? 3 : 2
+      if (!segmenter || ++frame < every || video.currentTime === lastTime) return
+      frame = 0
       lastTime = video.currentTime
-      segmenter.segmentForVideo(video, performance.now(), (result) => {
+      const began = performance.now()
+      smallCtx.drawImage(video, 0, 0, small.width, small.height)
+      segmenter.segmentForVideo(small, began, (result) => {
         const m = result.confidenceMasks?.at(model.backgroundFirst ? 0 : -1)
         if (!m) return
         const floats = m.getAsFloat32Array()
@@ -97,6 +111,8 @@ export async function cameraSource(modelName: ModelName): Promise<Source> {
         const confidence = model.backgroundFirst ? (i: number) => 1 - floats[i] : (i: number) => floats[i]
         clean(confidence, m.width, m.height, source.threshold, out)
         mask.needsUpdate = true
+        const ms = performance.now() - began
+        source.cost = source.cost ? source.cost * 0.9 + ms * 0.1 : ms
       })
     },
     dispose() {
@@ -156,6 +172,7 @@ export function demoSource(): Source {
     mirror: false,
     note: '',
     threshold: 0.5,
+    cost: 0,
     update() {
       const t = performance.now() / 1000
       drawDemo(face, t, false)

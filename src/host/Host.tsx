@@ -22,15 +22,18 @@ async function joinUrl(code: string) {
 export default function Host() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const cursorsRef = useRef<HTMLDivElement>(null)
-  const controls = useRef({ toggleSource: () => {} })
+  const controls = useRef({ toggleSource: () => {}, toggleModel: () => {} })
   const strictness = useRef(Number(localStorage.getItem('strictness') ?? 0.7))
   const [strict, setStrict] = useState(strictness.current)
   const [room, setRoom] = useState<Room | null>(null)
   const [players, setPlayers] = useState(0)
-  const [stats, setStats] = useState({ fps: 0, count: 0, pokes: 0 })
+  const [stats, setStats] = useState({ fps: 0, count: 0, pokes: 0, cost: 0 })
   const [sourceKind, setSourceKind] = useState<Source['kind']>('demo')
   const [notice, setNotice] = useState('')
   const [online, setOnline] = useState(false)
+  // Small screens start with the QR code tucked away so it doesn't cover the face.
+  const [showQr, setShowQr] = useState(() => (localStorage.getItem('qr') ?? (matchMedia('(max-width: 700px), (max-height: 500px)').matches ? 'off' : 'on')) === 'on')
+  const [model, setModel] = useState<ModelName>('sharp')
 
   useEffect(() => {
     const canvas = canvasRef.current!
@@ -51,14 +54,18 @@ export default function Host() {
     window.addEventListener('resize', fit)
 
     const asked = params.get('model')
-    const modelName: ModelName = asked && asked in MODELS ? (asked as ModelName) : 'sharp'
+    // Phones get the small model unless asked otherwise: the large one costs them frames.
+    const preferred: ModelName = matchMedia('(pointer: coarse)').matches ? 'fast' : 'sharp'
+    let modelName: ModelName = asked && asked in MODELS ? (asked as ModelName) : preferred
+    setModel(modelName)
+    const maskWidth = Number(params.get('mask')) || 256
 
     async function useSource(kind: Source['kind']) {
       if (switching) return
       switching = true
       try {
         if (kind === 'camera') setNotice('Starting camera…')
-        const next = kind === 'camera' ? await cameraSource(modelName) : demoSource()
+        const next = kind === 'camera' ? await cameraSource(modelName, maskWidth) : demoSource()
         if (!alive) return next.dispose()
         source.dispose()
         source = next
@@ -71,6 +78,12 @@ export default function Host() {
       }
     }
     controls.current.toggleSource = () => void useSource(source.kind === 'camera' ? 'demo' : 'camera')
+    controls.current.toggleModel = () => {
+      if (switching) return
+      modelName = modelName === 'fast' ? 'sharp' : 'fast'
+      setModel(modelName)
+      void useSource('camera')
+    }
     if (!params.has('demo')) void useSource('camera')
 
     // ---- pokes: from phones, and from the mouse on this screen ----
@@ -172,7 +185,7 @@ export default function Host() {
       elapsed += dt
       if (elapsed < 1) return
       const fps = Math.round(frames / elapsed)
-      setStats({ fps, count: engine.count, pokes: pokeCount })
+      setStats({ fps, count: engine.count, pokes: pokeCount, cost: Math.round(source.cost) })
       frames = elapsed = 0
       if (warmup > 0) return void warmup--
       // A hidden or unfocused window is throttled; that says nothing about the GPU.
@@ -205,10 +218,15 @@ export default function Host() {
       <div ref={cursorsRef} className="cursors" />
       <header>
         <h1>Poke My Face</h1>
-        <p>{stats.count.toLocaleString()} particles · {stats.fps} fps · {stats.pokes.toLocaleString()} pokes</p>
+        <p>{stats.count.toLocaleString()} particles · {stats.fps} fps · {stats.pokes.toLocaleString()} pokes{stats.cost > 0 && ` · cut-out ${stats.cost} ms`}</p>
         <button onClick={() => controls.current.toggleSource()}>
           {sourceKind === 'camera' ? 'Use demo face' : 'Use my camera'}
         </button>
+        {sourceKind === 'camera' && (
+          <button onClick={() => controls.current.toggleModel()}>
+            {model === 'fast' ? 'Sharper cut-out' : 'Faster cut-out'}
+          </button>
+        )}
         {sourceKind === 'camera' && (
           <label>
             Cut-out strictness
@@ -224,7 +242,17 @@ export default function Host() {
         )}
         {notice && <p className="notice">{notice}</p>}
       </header>
-      <aside>
+      <button
+        className="qr-toggle"
+        aria-expanded={showQr}
+        onClick={() => {
+          localStorage.setItem('qr', showQr ? 'off' : 'on')
+          setShowQr(!showQr)
+        }}
+      >
+        {showQr ? 'Hide QR' : `Show QR${room ? ` · ${room.code}` : ''} · ${players} playing`}
+      </button>
+      <aside hidden={!showQr}>
         {room && online ? (
           <>
             <img src={room.qr} alt={`QR code to join room ${room.code}`} />

@@ -38,6 +38,8 @@ phone (touch pad) --pokes, ~30/s--> relay (rooms) --> big screen
 - Mouse poking on the big screen, for playing alone
 - A drawn demo face when there is no camera (or with `?demo`)
 - Cut-out cleanup (flicker smoothing, small detached blobs removed) with a strictness slider
+- Show or hide the QR code; small screens start with it hidden
+- Touch devices start with the lighter cut-out model, with a button to switch
 
 ## Setup
 
@@ -54,7 +56,8 @@ Open that address on the computer with the camera. Phones on the same Wi-Fi scan
 - `npm run dev`: development server on http://localhost:5188
 - `npm test`: relay, quality-control and mask-cleanup tests
 - `?n=160|240|320|400|480`: lock the particle grid width
-- `?model=fast`: use the much smaller selfie model (it tends to keep chairs); the default `sharp` model is about 16 MB
+- `?model=fast`: use the much smaller selfie model (it tends to keep chairs); the default `sharp` model on computers is about 16 MB
+- `?mask=640`: cut-out resolution (default 256)
 - `PUBLIC_URL=https://your.host/path npm start`: override the address put in the QR code (normally the screen's own address is right)
 
 The camera only works on `localhost` or HTTPS. The segmentation runtime and model load from jsDelivr and Google's model storage the first time the camera starts, so the camera mode needs internet access.

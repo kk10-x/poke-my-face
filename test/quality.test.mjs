@@ -26,3 +26,10 @@ test('gives up on a level that proved too slow twice', () => {
   feed(q, 30, 3) // fails twice
   assert.deepEqual(feed(q, 60, 30), [])
 })
+
+test('takes particles back when stepping down did not speed anything up', () => {
+  const q = qualityController(2, 5)
+  assert.deepEqual(feed(q, 30, 3), [1])
+  assert.deepEqual(feed(q, 31, 1), [2])
+  assert.deepEqual(feed(q, 30, 40), []) // and holds there
+})

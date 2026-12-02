@@ -2,6 +2,10 @@
 
 Your webcam portrait as a cloud of particles on the big screen, while friends scan a QR code and blast holes in it from their phones.
 
+[![demo](https://img.shields.io/badge/demo-live-brightgreen)](https://bella.taile86535.ts.net:10000/poke-my-face/)
+
+**[Try it live](https://bella.taile86535.ts.net:10000/poke-my-face/)** ([without a camera](https://bella.taile86535.ts.net:10000/poke-my-face/?demo)). It runs on a home server, so it is only up while that is.
+
 ![The demo face being poked by two players](assets/poked.png)
 
 *The built-in demo face, poked by two simulated phones.*

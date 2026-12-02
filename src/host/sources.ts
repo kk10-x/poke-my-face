@@ -1,0 +1,155 @@
+// Where the particles get their picture: a webcam with person segmentation, or a
+// drawn demo face so everything can be tried (and tested) without a camera.
+import * as THREE from 'three'
+import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision'
+
+export interface Source {
+  kind: 'camera' | 'demo'
+  color: THREE.Texture
+  /** Person mask, red channel. Row order is given by `maskTopDown`. */
+  mask: THREE.Texture
+  maskTopDown: boolean
+  /** Crop that maps the 4:3 particle grid onto the source frame. */
+  crop: THREE.Vector2
+  mirror: boolean
+  note: string
+  update(): void
+  dispose(): void
+}
+
+const MEDIAPIPE_VERSION = '1.2.3' // keep in step with package.json
+const WASM = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite'
+const GRID_ASPECT = 4 / 3
+
+function maskTexture(data: Uint8Array<ArrayBuffer>, w: number, h: number) {
+  const t = new THREE.DataTexture(data, w, h, THREE.RedFormat, THREE.UnsignedByteType)
+  t.magFilter = t.minFilter = THREE.LinearFilter
+  t.unpackAlignment = 1
+  t.needsUpdate = true
+  return t
+}
+
+export async function cameraSource(): Promise<Source> {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera needs localhost or HTTPS')
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false })
+  const video = document.createElement('video')
+  video.muted = true
+  video.playsInline = true
+  video.srcObject = stream
+  await video.play()
+
+  const aspect = video.videoWidth / video.videoHeight
+  const color = new THREE.VideoTexture(video)
+  let mask: THREE.DataTexture = maskTexture(new Uint8Array([255]), 1, 1)
+  let segmenter: ImageSegmenter | null = null
+  let note = ''
+  try {
+    const files = await FilesetResolver.forVisionTasks(WASM)
+    segmenter = await ImageSegmenter.createFromOptions(files, {
+      baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' },
+      runningMode: 'VIDEO',
+      outputConfidenceMasks: true,
+      outputCategoryMask: false,
+    })
+  } catch (err) {
+    console.warn('Segmentation unavailable', err)
+    note = 'Person cut-out unavailable; showing the whole frame.'
+  }
+
+  let frame = 0
+  let lastTime = -1
+  const source: Source = {
+    kind: 'camera',
+    color,
+    mask,
+    maskTopDown: true,
+    crop: new THREE.Vector2(Math.min(1, GRID_ASPECT / aspect), Math.min(1, aspect / GRID_ASPECT)),
+    mirror: true,
+    note,
+    update() {
+      // Segment every second frame: the mask moves slowly, the particles don't.
+      if (!segmenter || frame++ % 2 || video.currentTime === lastTime) return
+      lastTime = video.currentTime
+      segmenter.segmentForVideo(video, performance.now(), (result) => {
+        const m = result.confidenceMasks?.at(-1)
+        if (!m) return
+        const floats = m.getAsFloat32Array()
+        if (mask.image.width !== m.width || mask.image.height !== m.height) {
+          mask.dispose()
+          mask = maskTexture(new Uint8Array(m.width * m.height), m.width, m.height)
+          source.mask = mask
+        }
+        const out = mask.image.data as Uint8Array
+        for (let i = 0; i < out.length; i++) out[i] = floats[i] * 255
+        mask.needsUpdate = true
+      })
+    },
+    dispose() {
+      stream.getTracks().forEach((t) => t.stop())
+      segmenter?.close()
+      color.dispose()
+      mask.dispose()
+    },
+  }
+  return source
+}
+
+function drawDemo(ctx: CanvasRenderingContext2D, t: number, asMask: boolean) {
+  const { width: w, height: h } = ctx.canvas
+  ctx.fillStyle = '#000'
+  ctx.fillRect(0, 0, w, h)
+  const sway = Math.sin(t * 0.8) * 10
+  const paint = (color: string) => { ctx.fillStyle = asMask ? '#fff' : color; ctx.fill() }
+  const ellipse = (x: number, y: number, rx: number, ry: number, color: string) => {
+    ctx.beginPath(); ctx.ellipse(x + sway, y, rx, ry, 0, 0, Math.PI * 2); paint(color)
+  }
+  ellipse(320, 520, 230, 130, '#3a5bd9') // shoulders
+  ellipse(320, 340, 55, 80, '#c98a68') // neck
+  ellipse(320, 190, 135, 150, '#2b1d18') // hair
+  ellipse(320, 225, 112, 138, '#e8ac86') // face
+  ellipse(320, 105, 118, 55, '#2b1d18') // fringe
+  if (asMask) return
+  const blink = t % 3.5 < 0.14 ? 0.12 : 1
+  for (const x of [276, 364]) {
+    ellipse(x, 205, 24, 15 * blink, '#fff')
+    ellipse(x + Math.sin(t) * 5, 205, 9, 10 * blink, '#24150f')
+    ellipse(x, 176, 28, 5, '#3a251c')
+  }
+  ellipse(320, 255, 13, 24, '#d3926d') // nose
+  ellipse(320, 305, 40, 10 + Math.max(0, Math.sin(t * 2)) * 8, '#8d2f3a') // mouth
+}
+
+export function demoSource(): Source {
+  const make = () => {
+    const c = document.createElement('canvas')
+    c.width = 640
+    c.height = 480
+    return c.getContext('2d')!
+  }
+  const face = make()
+  const cut = make()
+  drawDemo(face, 0, false)
+  drawDemo(cut, 0, true)
+  const color = new THREE.CanvasTexture(face.canvas)
+  const mask = new THREE.CanvasTexture(cut.canvas)
+  return {
+    kind: 'demo',
+    color,
+    mask,
+    maskTopDown: false, // canvas textures are flipped on upload, like video
+    crop: new THREE.Vector2(1, 1),
+    mirror: false,
+    note: '',
+    update() {
+      const t = performance.now() / 1000
+      drawDemo(face, t, false)
+      drawDemo(cut, t, true)
+      color.needsUpdate = mask.needsUpdate = true
+    },
+    dispose() {
+      color.dispose()
+      mask.dispose()
+    },
+  }
+}

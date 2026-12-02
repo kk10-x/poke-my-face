@@ -1,0 +1,22 @@
+* { box-sizing: border-box; margin: 0; }
+html, body, #root { height: 100%; }
+body { background: #07060d; color: #f4f1ff; font-family: system-ui, sans-serif; overflow: hidden; }
+h1 { font-size: 1.5rem; letter-spacing: -0.02em; }
+button { background: #f4f1ff; color: #07060d; border: 0; border-radius: 999px; padding: 0.5rem 1rem; font: 600 0.85rem system-ui, sans-serif; cursor: pointer; }
+
+.host, .host canvas, .cursors { position: fixed; inset: 0; width: 100%; height: 100%; }
+.host canvas { touch-action: none; cursor: crosshair; }
+.cursors { pointer-events: none; }
+.cursor { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border: 3px solid var(--c); border-radius: 50%; box-shadow: 0 0 18px var(--c); transition: opacity 0.2s; }
+.host header { position: fixed; top: 20px; left: 24px; display: grid; gap: 8px; justify-items: start; }
+.host header p { color: #aaa3c4; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.host header .notice { color: #ffd23f; max-width: 34ch; }
+.host aside { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 6px; justify-items: center; background: #14111f; border: 1px solid #2c2744; border-radius: 16px; padding: 14px; max-width: 220px; text-align: center; font-size: 0.8rem; }
+.host aside img { width: 160px; height: 160px; border-radius: 8px; }
+.host aside strong { font-size: 1.6rem; letter-spacing: 0.3em; padding-left: 0.3em; }
+.host aside a { color: #aaa3c4; word-break: break-all; font-size: 0.7rem; }
+
+.phone { height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px; text-align: center; user-select: none; }
+.phone p { color: #aaa3c4; font-size: 0.9rem; }
+.pad { position: relative; width: min(100%, 560px, 90dvh); aspect-ratio: 4 / 3; border: 3px solid var(--c); border-radius: 18px; background: radial-gradient(ellipse 22% 36% at 50% 46%, #2b2545 98%, transparent), radial-gradient(ellipse 38% 24% at 50% 104%, #2b2545 98%, transparent), #14111f; touch-action: none; overflow: hidden; }
+.dot { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px; border-radius: 50%; background: var(--c); box-shadow: 0 0 24px var(--c); pointer-events: none; }
